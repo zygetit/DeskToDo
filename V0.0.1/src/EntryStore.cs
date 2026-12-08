@@ -18,25 +18,32 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
         [DataMember(IsRequired = true)] public string SourcePath { get; private set; } // 记录拖入时的完整路径
         [DataMember] public bool InternetShortcut { get; private set; } // 区分互联网快捷方式和普通 Shell 快捷方式
         [DataMember(EmitDefaultValue = false)] public string UpdatedDate { get; private set; } // 保存拖入或最近打开的日期，兼容没有日期的旧记录
+        [DataMember(EmitDefaultValue = false)] public Guid SheetId { get; private set; } // 保存条目所属标签页的稳定编号
 
-        public Entry(Guid id, string name, string sourcePath, bool internetShortcut, string updatedDate) // 用完整元数据构造一个条目
+        public Entry(Guid id, string name, string sourcePath, bool internetShortcut, string updatedDate, Guid sheetId) // 用完整元数据构造一个条目
         { // 开始此代码块：用完整元数据构造一个条目
             Id = id; // 保存条目编号
             Name = name; // 保存界面显示名称
             SourcePath = sourcePath; // 保存拖入时的完整路径
             InternetShortcut = internetShortcut; // 保存快捷方式格式标记
             UpdatedDate = updatedDate; // 保存已格式化的日期
+            SheetId = sheetId; // 关联条目所属标签页
         } // 结束此代码块：用完整元数据构造一个条目
 
         public Entry WithName(string name) // 构造只更新显示名称的新记录
         { // 开始此代码块：构造只更新显示名称的新记录
-            return new Entry(Id, name, SourcePath, InternetShortcut, UpdatedDate); // 保留更新时间和其余元数据
+            return new Entry(Id, name, SourcePath, InternetShortcut, UpdatedDate, SheetId); // 保留更新时间、所属页及其余元数据
         } // 结束此代码块：构造只更新显示名称的新记录
 
         public Entry WithUpdatedDate(string date) // 构造只更新日期的新记录
         { // 开始创建更新后的记录
-            return new Entry(Id, Name, SourcePath, InternetShortcut, date); // 保留记录编号、名称和源路径
+            return new Entry(Id, Name, SourcePath, InternetShortcut, date, SheetId); // 保留记录编号、名称、源路径和所属页
         } // 结束创建更新后的记录
+
+        public Entry WithSheet(Guid sheetId) // 为迁移和还原创造带目标页编号的条目
+        { // 开始更新所属页
+            return new Entry(Id, Name, SourcePath, InternetShortcut, UpdatedDate, sheetId); // 保留原编号和快捷方式关联
+        } // 完成更新所属页
 
         public static string SourceName(string path) // 从来源路径提取文件名或文件夹名
         { // 开始提取名称
@@ -50,11 +57,13 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
     { // 定义已删除条目的结构
         [DataMember(IsRequired = true)] public Entry Entry { get; private set; } // 保留还原所需的原条目和快捷方式编号
         [DataMember(IsRequired = true)] public string DeletedDate { get; private set; } // 保存移出主清单的本地日期
+        [DataMember(EmitDefaultValue = false)] public Guid OriginalSheetId { get; private set; } // 保存删除前所在的标签页
 
         public DeletedEntry(Entry entry, string deletedDate) // 构造一条删除历史
         { // 开始初始化删除历史
             Entry = entry; // 保存原条目
             DeletedDate = deletedDate; // 保存删除日期
+            OriginalSheetId = entry.SheetId; // 记录还原时应回到的标签页
         } // 完成初始化删除历史
     } // 结束已删除条目定义
 
@@ -63,11 +72,13 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
     { // 定义清单数据结构
         [DataMember(IsRequired = true)] public List<Entry> Active { get; private set; } // 主清单按手工排序保存
         [DataMember(IsRequired = true)] public List<DeletedEntry> Deleted { get; private set; } // 删除历史按最近删除的位置保存
+        [DataMember(EmitDefaultValue = false)] public int SchemaVersion { get; private set; } // 未保存版本字段的旧文件会读为零
 
-        public ListData(List<Entry> active, List<DeletedEntry> deleted) // 封装要一起提交的两个列表
+        public ListData(int schemaVersion, List<Entry> active, List<DeletedEntry> deleted) // 封装格式版本和要一起提交的两个列表
         { // 开始初始化清单数据
             Active = active; // 关联主清单
             Deleted = deleted; // 关联删除历史
+            SchemaVersion = schemaVersion; // 标记清单格式版本，与程序版本分开维护
         } // 完成初始化清单数据
     } // 结束清单数据定义
 
@@ -75,6 +86,8 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
     { // 开始此代码块：管理条目数据、快捷方式以及独占存储锁
         private const int ActiveLimit = 100; // 主清单最多接收一百条记录
         private const int DeletedLimit = 30; // 最多保留三十条最近删除记录
+        private const int CurrentSchemaVersion = 1; // 首个包含标签页编号的清单格式
+        internal static readonly Guid DefaultSheetId = new Guid("9e69c4af-3bb3-44ab-98e0-2c173e4a8e53"); // 为现有主清单分配固定的默认页编号
         internal const int DeleteBatchLimit = 30; // 每次最多删除三十条记录
         internal const string DeleteBatchLimitMessage = "一次性删除条数过多！"; // 统一两种删除操作的上限提示
         private static readonly DataContractJsonSerializer Serializer = new DataContractJsonSerializer(typeof(ListData)); // 读写主清单和删除历史
@@ -103,7 +116,7 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
 
             try // 获得锁后尝试读取已保存的列表
             { // 开始此代码块：获得锁后尝试读取已保存的列表
-                ListData loaded = Load(); // 加载旧版或新版的已保存清单
+                ListData loaded = LoadAndMigrate(); // 加载清单并在必要时迁移旧数据
                 entries = loaded.Active; // 恢复主清单及其顺序
                 deleted = loaded.Deleted; // 恢复最近删除记录
                 if (deleted.Count > DeletedLimit) // 检查历史是否来自容量较大的旧版
@@ -119,8 +132,10 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
         public IReadOnlyList<Entry> Entries { get { return entries; } } // 以只读列表接口供界面读取已提交条目
         public IReadOnlyList<DeletedEntry> Deleted { get { return deleted; } } // 以只读接口提供最近删除记录
 
-        public int Import(string[] paths, List<string> failures, out bool limitReached) // 导入文件并报告是否因空间不足拒绝整次拖入
+        public int Import(Guid sheetId, string[] paths, List<string> failures, out bool limitReached) // 向指定标签页导入文件并报告容量不足
         { // 开始此代码块：批量导入文件系统路径并返回成功项数
+            if (sheetId != DefaultSheetId) // 当前界面只提供默认标签页
+                throw new ArgumentException("指定的标签页不存在。", "sheetId"); // 拒绝未启用的标签页编号
             int available = Math.Max(0, ActiveLimit - entries.Count); // 计算主清单的剩余空间
             limitReached = paths.Length > available; // 本次拖入可以恰好填满剩余空间
             if (limitReached) // 检查整次拖入能否接收
@@ -132,7 +147,7 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
             { // 开始此代码块：逐个处理本次拖入的文件或目录
                 try // 单独处理当前路径，便于局部失败时继续
                 { // 开始此代码块：单独处理当前路径，便于局部失败时继续
-                    added.Add(ImportOne(path, importDate)); // 导入当前路径并设置初始更新时间
+                    added.Add(ImportOne(sheetId, path, importDate)); // 导入当前路径并设置所属页和初始更新时间
                 } // 结束此代码块：单独处理当前路径，便于局部失败时继续
                 catch (Exception error) // 收集当前路径的导入异常
                 { // 开始此代码块：收集当前路径的导入异常
@@ -158,7 +173,7 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
             } // 结束此代码块：处理整批列表写入失败
         } // 结束此代码块：批量导入文件系统路径并返回成功项数
 
-        private Entry ImportOne(string path, string importDate) // 为单个来源创建条目和对应快捷方式
+        private Entry ImportOne(Guid sheetId, string path, string importDate) // 为指定标签页创建条目和对应快捷方式
         { // 开始此代码块：为单个来源创建条目和对应快捷方式
             string fullPath = Path.GetFullPath(path); // 将来源规范化为完整路径
             bool isDirectory = (File.GetAttributes(fullPath) & FileAttributes.Directory) != 0; // 读取文件属性以识别目录，并检查路径是否可访问
@@ -167,7 +182,7 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
             string extension = Path.GetExtension(fullPath); // 读取原路径扩展名
             bool internetShortcut = !isDirectory && extension.Equals(".url", StringComparison.OrdinalIgnoreCase); // 将实际的 .url 文件识别为互联网快捷方式
             bool copyShortcut = internetShortcut || (!isDirectory && extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase)); // 判断是否应复制现有 .url 或 .lnk 文件
-            var entry = new Entry(Guid.NewGuid(), name, fullPath, internetShortcut, importDate); // 用独立编号和拖入日期建立条目
+            var entry = new Entry(Guid.NewGuid(), name, fullPath, internetShortcut, importDate, sheetId); // 用独立编号、日期和所属页建立条目
             string destination = ShortcutPath(entry); // 计算应用内快捷方式的目标路径
             try // 处理创建或复制快捷方式的过程
             { // 开始此代码块：处理创建或复制快捷方式的过程
@@ -240,7 +255,8 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
             if (entries.Count >= ActiveLimit) // 还原也占用主清单容量
                 return false; // 主清单已满，保留原删除记录
             var updated = new List<Entry>(entries); // 复制主清单以保留原有顺序
-            updated.Add(deleted[index].Entry); // 以原显示名称和更新时间追加到末尾
+            DeletedEntry item = deleted[index]; // 读取待还原的记录和来源页
+            updated.Add(item.Entry.WithSheet(item.OriginalSheetId)); // 保留原元数据并还原到来源页，目前为默认页
             RemoveDeleted(index, updated); // 提交历史移除和主清单还原，继续使用原快捷方式
             return true; // 通知界面刷新还原结果
         } // 结束还原条目
@@ -313,17 +329,45 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
             return Path.Combine(shortcutDirectory, entry.Id.ToString("N") + storedExtension); // 以去掉连字符的 GUID 作为存储文件名
         } // 结束此代码块：从条目编号和格式推导应用快捷方式路径
 
-        private ListData Load() // 从 JSON 读取主清单和删除历史
-        { // 开始此代码块：从 JSON 读取现有列表
-            if (!File.Exists(dataPath)) // 检查列表文件是否尚未创建
-                return new ListData(new List<Entry>(), new List<DeletedEntry>()); // 首次运行时创建两个空列表
+        private ListData LoadAndMigrate() // 读取清单，并将旧格式迁移到默认标签页
+        { // 开始加载和迁移
+            if (!File.Exists(dataPath)) // 首次运行时没有数据文件需要迁移
+                return new ListData(CurrentSchemaVersion, new List<Entry>(), new List<DeletedEntry>()); // 使用当前格式创建空清单
 
+            ListData loaded = ReadData(); // 读取并校验原始清单
+            if (loaded.SchemaVersion == CurrentSchemaVersion) // 已是当前版本时直接使用
+                return loaded; // 现有清单在校验通过后无需重复迁移
+
+            var migrated = new ListData(CurrentSchemaVersion, // 构造带明确版本号的新清单
+                loaded.Active.Select(entry => entry.WithSheet(DefaultSheetId)).ToList(), // 按原顺序将旧主清单放入默认页
+                loaded.Deleted.Select(item => new DeletedEntry(item.Entry.WithSheet(DefaultSheetId), item.DeletedDate)).ToList()); // 保留删除日期并记录默认来源页
+            BackUpBeforeMigration(loaded); // 在替换旧文件前保存清单及其快捷方式
+            WriteData(migrated); // 使用临时文件原子提交转换结果
+            return migrated; // 返回已保存的当前格式清单
+        } // 结束加载和迁移
+
+        private void BackUpBeforeMigration(ListData original) // 保留迁移前可用于还原的一份数据副本
+        { // 开始迁移备份
+            string backup = Path.Combine(Path.GetDirectoryName(dataPath), "Backups", "before-schema-1-" + Guid.NewGuid().ToString("N")); // 为这次迁移建立独立目录
+            string backupShortcuts = Path.Combine(backup, "Shortcuts"); // 保持与应用数据目录相同的快捷方式子目录结构
+            Directory.CreateDirectory(backupShortcuts); // 准备备份目录
+            foreach (Entry entry in original.Active.Concat(original.Deleted.Select(item => item.Entry))) // 备份两个列表引用的快捷方式
+            { // 开始备份单个快捷方式
+                string shortcut = ShortcutPath(entry); // 按原条目编号定位应用保存的快捷方式
+                if (File.Exists(shortcut)) // 兼容原清单已缺失的快捷方式
+                    File.Copy(shortcut, Path.Combine(backupShortcuts, Path.GetFileName(shortcut))); // 保持快捷方式原名与内容
+            } // 完成备份单个快捷方式
+            File.Copy(dataPath, Path.Combine(backup, "entries.json")); // 最后保存原格式清单，便于识别已完成的备份
+        } // 完成迁移备份
+
+        private ListData ReadData() // 从 JSON 读取并校验主清单和删除历史
+        { // 开始此代码块：从 JSON 读取现有列表
             using (FileStream file = File.OpenRead(dataPath)) // 以只读方式打开列表文件
             using (XmlDictionaryReader reader = JsonReaderWriterFactory.CreateJsonReader(file, XmlDictionaryReaderQuotas.Max)) // 仅读取一次文件并识别 JSON 根节点
             { // 开始此代码块：以只读方式打开列表文件
                 reader.MoveToContent(); // 定位到整个 JSON 的根节点
                 ListData loaded = reader.GetAttribute("type") == "array" // 旧版直接用数组保存主清单
-                    ? new ListData((List<Entry>)LegacySerializer.ReadObject(reader), new List<DeletedEntry>()) // 加载旧条目并以空删除历史升级
+                    ? new ListData(0, (List<Entry>)LegacySerializer.ReadObject(reader), new List<DeletedEntry>()) // 将旧数组视为无版本号的清单
                     : (ListData)Serializer.ReadObject(reader); // 加载新版的两个列表
                 var ids = new HashSet<Guid>(); // 检查同一个条目只存在于一个列表
                 if (loaded == null || loaded.Active == null || loaded.Deleted == null // 检查两个列表是否存在
@@ -331,6 +375,12 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
                     || loaded.Deleted.Exists(item => item == null || string.IsNullOrWhiteSpace(item.DeletedDate) // 校验删除日期和条目是否存在
                         || InvalidEntry(item.Entry, ids))) // 校验删除历史的元数据和编号
                     throw new SerializationException("列表数据无效。请检查 " + dataPath); // 提示列表不合法并保留数据文件供检查
+                if (loaded.SchemaVersion < 0 || loaded.SchemaVersion > CurrentSchemaVersion) // 拦截当前程序无法识别的清单版本
+                    throw new SerializationException("不支持此清单的数据格式版本。请使用对应版本的 DeskToDo。"); // 避免覆盖未来版本的数据
+                if (loaded.SchemaVersion == CurrentSchemaVersion // 对明确标记为新格式的清单检查标签页归属
+                    && (loaded.Active.Exists(entry => entry.SheetId != DefaultSheetId) // 当前主清单只认默认页
+                        || loaded.Deleted.Exists(item => item.OriginalSheetId != DefaultSheetId || item.Entry.SheetId != item.OriginalSheetId))) // 删除记录的所属页须与来源页一致
+                    throw new SerializationException("列表中的标签页数据无效。请检查 " + dataPath); // 数据异常时保留原文件
                 return loaded; // 返回通过校验的原有列表
             } // 结束此代码块：以只读方式打开列表文件
         } // 结束此代码块：从 JSON 读取现有列表
@@ -343,7 +393,14 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
 
         private void Save(List<Entry> updated, List<DeletedEntry> history = null) // 将主清单和删除历史一起写入磁盘
         { // 开始此代码块：将更新后的条目按当前顺序写入磁盘
-            var data = new ListData(updated, history ?? deleted); // 仅更新主清单时沿用现有删除历史
+            var data = new ListData(CurrentSchemaVersion, updated, history ?? deleted); // 仅更新主清单时沿用现有删除历史
+            WriteData(data); // 成功写入磁盘后才更新内存内容
+            entries = data.Active; // 替换内存主清单
+            deleted = data.Deleted; // 同时替换内存删除历史
+        } // 完成清单保存
+
+        private void WriteData(ListData data) // 为普通保存和格式迁移共用原子写入
+        { // 开始写入清单文件
             string temporaryPath = dataPath + ".tmp"; // 先写入同一目录中的临时文件
             try // 进入带临时文件清理的保存流程
             { // 开始此代码块：进入带临时文件清理的保存流程
@@ -357,8 +414,6 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
                     File.Replace(temporaryPath, dataPath, null); // 原子替换已有正式文件
                 else // 首次保存时还没有可替换的文件
                     File.Move(temporaryPath, dataPath); // 将临时文件移动为正式文件
-                entries = data.Active; // 磁盘保存成功后才替换内存主清单
-                deleted = data.Deleted; // 和主清单一起替换内存删除历史
             } // 结束此代码块：进入带临时文件清理的保存流程
             finally // 保存流程结束后执行临时文件清理
             { // 开始此代码块：保存流程结束后执行临时文件清理

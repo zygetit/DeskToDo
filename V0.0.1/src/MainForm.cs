@@ -424,7 +424,7 @@ namespace DeskToDo // 将主窗体放在应用命名空间
                 int firstAdded = store.Entries.Count; // 记录新批次在列表中的起始位置
                 var failures = new List<string>(); // 创建用于收集各路径失败详情的列表
                 bool limitReached; // 接收整次拖入是否因空间不足被拒绝
-                int added = store.Import(paths, failures, out limitReached); // 检查整次拖入的容量并取得成功数量
+                int added = store.Import(EntryStore.DefaultSheetId, paths, failures, out limitReached); // 将拖入内容加入当前唯一的默认页
                 if (limitReached) // 空间不足时只显示对应的容量提示
                 { // 开始显示拖入被拒绝的提示
                     if (paths.Length > 1) // 批量拖入时提示减少文件数量
