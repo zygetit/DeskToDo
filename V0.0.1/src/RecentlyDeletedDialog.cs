@@ -62,7 +62,7 @@ namespace DeskToDo // 将删除历史对话框放在应用命名空间
             grid.CellDoubleClick += delegate(object sender, DataGridViewCellEventArgs e) // 允许双击历史中的单元格打开该条目
             { // 开始处理历史双击
                 if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && SelectedIndex == e.RowIndex) // 只打开唯一选中的数据行
-                    OpenEntry(e.RowIndex); // 打开双击行而不改动记录
+                    OpenEntry(e.RowIndex); // 打开双击行并刷新目标名称
             }; // 完成历史双击绑定
             layout.Controls.Add(grid, 0, 0); // 将表格放在第一行
 
@@ -103,7 +103,7 @@ namespace DeskToDo // 将删除历史对话框放在应用命名空间
             grid.Rows.Clear(); // 移除现有界面行以保持索引一致
             foreach (DeletedEntry item in store.Deleted) // 按最近删除的顺序显示每条记录
             { // 开始填充一条历史行
-                string fileName = Entry.SourceName(item.Entry.SourcePath); // 提取原始文件名，不显示完整路径
+                string fileName = item.Entry.FileName; // 显示目标文件名，不显示完整路径
                 int row = grid.Rows.Add(grid.Rows.Count + 1, fileName, item.DeletedDate); // 根据历史记录的显示位置编号
                 grid.Rows[row].Cells[FileNameColumn].ToolTipText = fileName; // 悬停时可查看被截断的完整文件名
             } // 完成填充一条历史行
@@ -127,8 +127,19 @@ namespace DeskToDo // 将删除历史对话框放在应用命名空间
 
         private void OpenEntry(int index) // 从最近删除中打开指定条目
         { // 开始请求 Windows 打开条目
-            if (index >= 0) // 忽略缺少选中项的操作
-                RunAction("无法打开快捷方式。", delegate { store.OpenDeleted(index); }); // 只打开目标，不还原记录也不更新时间
+            if (index < 0) // 忽略缺少选中项的操作
+                return; // 等待用户选中条目
+            RunAction("无法打开快捷方式。", delegate // 交给 Shell 打开所选历史条目
+            { // 开始打开历史条目
+                store.OpenDeleted(index); // 打开后条目仍在删除历史
+                RunAction("已发出打开请求，但无法保存文件名。", delegate // 单独报告名称保存失败
+                { // 开始刷新实际文件名
+                    store.RecordDeletedOpened(index); // 仅同步历史条目的名称
+                    string fileName = store.Deleted[index].Entry.FileName; // 读取新的目标名称
+                    grid.Rows[index].Cells[FileNameColumn].Value = fileName; // 刷新所选行
+                    grid.Rows[index].Cells[FileNameColumn].ToolTipText = fileName; // 同步完整名称提示
+                }); // 完成名称刷新
+            }); // 完成历史打开处理
         } // 完成打开历史条目
 
         private void RestoreSelected() // 还原当前选中的条目
@@ -153,7 +164,7 @@ namespace DeskToDo // 将删除历史对话框放在应用命名空间
                 return; // 保留这些历史记录
 
             string target = indices.Length == 1 // 单条删除显示文件名，批量删除显示数量
-                ? "“" + Entry.SourceName(store.Deleted[indices[0]].Entry.SourcePath) + "”" // 使用列表中的原文件名
+                ? "“" + store.Deleted[indices[0]].Entry.FileName + "”" // 使用列表中显示的实际文件名
                 : "选中的 " + indices.Length + " 条记录"; // 说明本次会永久删除多少条记录
             string message = "将从最近删除中永久移除" + target + "。\n\n此操作无法撤销，源文件会保留。"; // 告知确认后的影响
             DialogResult result = MessageBox.Show(this, message, "确认永久删除", // 显示单条或整批确认框

@@ -19,8 +19,12 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
         [DataMember] public bool InternetShortcut { get; private set; } // 区分互联网快捷方式和普通 Shell 快捷方式
         [DataMember(EmitDefaultValue = false)] public string UpdatedDate { get; private set; } // 保存拖入或最近打开的日期，兼容没有日期的旧记录
         [DataMember(EmitDefaultValue = false)] public Guid SheetId { get; private set; } // 保存条目所属标签页的稳定编号
+        [DataMember(EmitDefaultValue = false)] public string CurrentFileName { get; private set; } // 保存最近确认的目标名称，兼容旧清单
+        [DataMember(EmitDefaultValue = false)] public bool HasCustomName { get; private set; } // 标记用户设置的显示别名
+        public string FileName { get { return CurrentFileName ?? SourceName(SourcePath); } } // 有新名称时使用已确认的文件名
 
-        public Entry(Guid id, string name, string sourcePath, bool internetShortcut, string updatedDate, Guid sheetId) // 用完整元数据构造一个条目
+        public Entry(Guid id, string name, string sourcePath, bool internetShortcut, string updatedDate, Guid sheetId, // 初始化条目和所属页
+            string currentFileName = null, bool hasCustomName = false) // 兼容尚未解析目标的新条目
         { // 开始此代码块：用完整元数据构造一个条目
             Id = id; // 保存条目编号
             Name = name; // 保存界面显示名称
@@ -28,21 +32,28 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
             InternetShortcut = internetShortcut; // 保存快捷方式格式标记
             UpdatedDate = updatedDate; // 保存已格式化的日期
             SheetId = sheetId; // 关联条目所属标签页
+            CurrentFileName = currentFileName; // 保存最近确认的实际名称
+            HasCustomName = hasCustomName; // 保存手动别名状态
         } // 结束此代码块：用完整元数据构造一个条目
 
         public Entry WithName(string name) // 构造只更新显示名称的新记录
         { // 开始此代码块：构造只更新显示名称的新记录
-            return new Entry(Id, name, SourcePath, InternetShortcut, UpdatedDate, SheetId); // 保留更新时间、所属页及其余元数据
+            return new Entry(Id, name, SourcePath, InternetShortcut, UpdatedDate, SheetId, CurrentFileName, name != FileName); // 修改显示别名并保留实际名称
         } // 结束此代码块：构造只更新显示名称的新记录
 
-        public Entry WithUpdatedDate(string date) // 构造只更新日期的新记录
-        { // 开始创建更新后的记录
-            return new Entry(Id, Name, SourcePath, InternetShortcut, date, SheetId); // 保留记录编号、名称、源路径和所属页
-        } // 结束创建更新后的记录
+        public Entry WithOpenDetails(string fileName, string date) // 更新打开后确认的文件名及日期
+        { // 开始处理打开结果
+            string actualName = fileName ?? FileName; // 解析失败时沿用已知名称
+            if (actualName == FileName && date == UpdatedDate) // 同一天打开且名称未变时无需写盘
+                return this; // 沿用现有记录
+            bool customName = HasCustomName || Name != FileName; // 识别新版及旧版手动设置的别名
+            return new Entry(Id, customName ? Name : actualName, SourcePath, InternetShortcut, date, SheetId, // 仅让自动显示名称跟随文件改名
+                actualName, customName); // 保存真实名称和别名状态
+        } // 结束处理打开结果
 
         public Entry WithSheet(Guid sheetId) // 为迁移和还原创造带目标页编号的条目
         { // 开始更新所属页
-            return new Entry(Id, Name, SourcePath, InternetShortcut, UpdatedDate, sheetId); // 保留原编号和快捷方式关联
+            return new Entry(Id, Name, SourcePath, InternetShortcut, UpdatedDate, sheetId, CurrentFileName, HasCustomName); // 保留编号、名称和快捷方式关联
         } // 完成更新所属页
 
         public static string SourceName(string path) // 从来源路径提取文件名或文件夹名
@@ -307,16 +318,35 @@ namespace DeskToDo // 将列表存储类型放在应用命名空间
             using (Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })) { } // 通过系统 Shell 打开链接并释放托管进程句柄
         } // 完成打开请求
 
-        public void RecordOpened(int index) // 在 Windows Shell 接受打开请求后记录日期
-        { // 开始更新打开日期
-            string date = CurrentDate(); // 读取 Windows 本地日历中的当天日期
-            if (entries[index].UpdatedDate == date) // 比较新的打开日期与已有日期
-                return; // 同一天再次打开时无需重写列表
-
+        public void RecordOpened(int index) // 在 Windows Shell 接受打开请求后更新文件名和日期
+        { // 开始更新主清单条目
+            Entry entry = entries[index]; // 读取打开的条目
+            Entry refreshed = entry.WithOpenDetails(ReadTargetName(entry), CurrentDate()); // 读取已解析的文件名并记录当天日期
+            if (refreshed == entry) // 两项都没变化时沿用当前清单
+                return; // 跳过多余的保存
             var updated = new List<Entry>(entries); // 复制列表，保留其他记录及顺序
-            updated[index] = updated[index].WithUpdatedDate(date); // 只更新本次打开的条目
-            Save(updated); // 将日期保存到 JSON，供重启后恢复
-        } // 结束更新打开日期
+            updated[index] = refreshed; // 只更新本次打开的条目
+            Save(updated); // 持久化文件名和日期
+        } // 结束更新主清单条目
+
+        public void RecordDeletedOpened(int index) // 从最近删除打开时同步实际文件名
+        { // 开始更新历史条目
+            DeletedEntry item = deleted[index]; // 读取打开的历史记录
+            Entry refreshed = item.Entry.WithOpenDetails(ReadTargetName(item.Entry), item.Entry.UpdatedDate); // 保留原更新时间及删除日期
+            if (refreshed == item.Entry) // 文件名未变时无需写盘
+                return; // 保留现有历史
+            var history = new List<DeletedEntry>(deleted); // 复制历史列表，保持次序
+            history[index] = new DeletedEntry(refreshed, item.DeletedDate); // 更新原位置的历史记录
+            Save(entries, history); // 保存历史更新并保持主清单内容
+        } // 结束更新历史条目
+
+        private string ReadTargetName(Entry entry) // 从 Windows 快捷方式获取实际文件名
+        { // 开始读取目标名称
+            if (entry.InternetShortcut) // 网页链接没有本地文件名可刷新
+                return null; // 保留原有快捷方式名称
+            string target = WindowsShortcut.TryGetTargetPath(ShortcutPath(entry)); // 解析移动或改名后的路径
+            return string.IsNullOrEmpty(target) ? null : Entry.SourceName(target); // 只保存文件名，原始位置继续记录导入路径
+        } // 结束读取目标名称
 
         private static string CurrentDate() // 生成可直接保存和显示的本地日期
         { // 开始格式化日期

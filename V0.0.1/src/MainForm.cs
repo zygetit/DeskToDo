@@ -259,9 +259,11 @@ namespace DeskToDo // 将主窗体放在应用命名空间
             RunAction("无法打开快捷方式。请检查目标是否仍可访问。", delegate // 单独报告打开快捷方式失败
             { // 开始打开所选条目
                 store.Open(index); // 将快捷方式交给 Windows Shell，失败时停止后续更新
-                RunAction("已发出打开请求，但无法保存更新时间。", delegate // 单独报告打开后的日期保存失败
+                RunAction("已发出打开请求，但无法保存条目更新。", delegate // 单独报告打开后的保存失败
                 { // 开始保存并显示新的日期
-                    store.RecordOpened(index); // 按本地日期持久化此次打开
+                    store.RecordOpened(index); // 持久化已确认的名称和打开日期
+                    grid.Rows[index].Cells[NameColumn].Value = store.Entries[index].Name; // 同步显示名称
+                    grid.Rows[index].Cells[NameColumn].ToolTipText = store.Entries[index].Name; // 同步完整名称提示
                     grid.Rows[index].Cells[UpdatedDateColumn].Value = store.Entries[index].UpdatedDate; // 刷新本行的更新时间单元格
                 }); // 结束日期更新
             }); // 结束打开条目
