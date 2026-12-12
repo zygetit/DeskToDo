@@ -18,7 +18,7 @@ DeskToDo 是一个轻量的 Windows 桌面待办工具。把需要跟进的文�
 ## 源码与构建
 
 - [C# WinForms 源码和构建脚本](V0.0.2/src)
-- [使用说明书](V0.0.2/docs/DeskToDo-使用说明书-2026-12-12.pdf) · [已有架构图](V0.0.1/docs/DeskToDo-架构图-2026-11-23.svg)
+- [使用说明书](V0.0.2/docs/DeskToDo-使用说明书-2026-12-12.pdf) · [架构图](V0.0.2/docs/DeskToDo-架构图-2026-12-12.svg)
 
 在 Windows 的 PowerShell 中，从仓库根目录运行：
 

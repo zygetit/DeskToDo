@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="875" viewBox="0 0 1200 875" role="img" aria-labelledby="title description">
+  <title id="title">DeskToDo V0.0.2 架构图</title>
+  <desc id="description">Program 启动主窗口和存储组件。主窗口接收 Windows 拖放，也可打开最近删除窗口。两个窗口共用 EntryStore。主窗口按文件名或别名筛选存储中的主列表，在界面保留原顺序和序号。EntryStore 管理 JSON、快捷方式和迁移备份，并通过 Windows Shell 打开目标。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" refX="9" refY="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0 10 5 0 10Z" fill="#526e85"/>
+    </marker>
+    <style>
+      text { font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; fill: #182e43; }
+      .title { font-size: 36px; font-weight: 700; }
+      .subtitle { font-size: 17px; fill: #425e75; }
+      .section { font-size: 17px; font-weight: 700; fill: #215d8b; }
+      .heading { font-size: 21px; font-weight: 700; }
+      .dialog-heading { font-size: 18px; }
+      .body { font-size: 16px; }
+      .label { font-size: 14px; fill: #425e75; }
+      .mono { font-family: Consolas, 'Microsoft YaHei UI', monospace; font-size: 18px; font-weight: 700; }
+      .box { fill: #fff; stroke: #c7d6e4; stroke-width: 1.5; }
+      .feature { fill: #eaf4fe; stroke: #8ab3d5; stroke-width: 1.5; }
+      .line { fill: none; stroke: #526e85; stroke-width: 2; marker-end: url(#arrow); }
+      .two-way { marker-start: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1200" height="875" fill="#f5f8fb"/>
+  <rect x="48" y="40" width="45" height="5" rx="2" fill="#215d8b"/>
+  <text x="48" y="89" class="title">DeskToDo 架构图</text>
+  <text x="49" y="122" class="subtitle">V0.0.2 开发版　·　C# WinForms　·　.NET Framework 4.8　·　2026-12-12</text>
+
+  <text x="48" y="167" class="section">应用与窗口</text>
+  <rect x="48" y="185" width="255" height="124" rx="12" class="box"/>
+  <text x="68" y="221" class="heading">Program</text>
+  <text x="68" y="252" class="body">创建 EntryStore 和主窗口</text>
+  <text x="68" y="278" class="body">启动 WinForms 消息循环</text>
+
+  <rect x="391" y="185" width="418" height="124" rx="12" class="box"/>
+  <text x="413" y="221" class="heading">MainForm · 主窗口</text>
+  <text x="413" y="252" class="body">接收资源管理器拖入的文件、文件夹和快捷方式</text>
+  <text x="413" y="278" class="body">打开、重命名、删除、拖动排序</text>
+
+  <rect x="897" y="185" width="255" height="124" rx="12" class="box"/>
+  <text x="917" y="221" class="heading dialog-heading">RecentlyDeletedDialog</text>
+  <text x="917" y="252" class="body">最近删除 · 打开与手动还原</text>
+  <text x="917" y="278" class="body">确认后永久删除，保留源文件</text>
+  <path d="M305 247H389" class="line"/>
+  <text x="347" y="234" text-anchor="middle" class="label">启动</text>
+  <path d="M811 247H895" class="line"/>
+  <text x="853" y="234" text-anchor="middle" class="label">打开窗口</text>
+
+  <path d="M471 311V331H288V362" class="line"/>
+  <text x="419" y="351" class="label">输入变化</text>
+  <path d="M701 314V334H772V358" class="line two-way"/>
+  <path d="M1024 314V358" class="line two-way"/>
+
+  <rect x="48" y="364" width="480" height="172" rx="12" class="feature"/>
+  <text x="68" y="398" class="heading">主列表搜索 · MainForm.RefreshRows</text>
+  <text x="68" y="430" class="body">读取内存主列表，按实际文件名或显示别名匹配</text>
+  <text x="68" y="457" class="body">关键词可匹配名称的一部分，忽略英文大小写</text>
+  <text x="68" y="484" class="body">保留原顺序和序号，沿用原索引操作条目</text>
+  <text x="68" y="511" class="body">搜索仅刷新界面，清空关键词即可恢复完整列表</text>
+
+  <rect x="648" y="364" width="504" height="172" rx="12" class="box"/>
+  <text x="670" y="398" class="heading">EntryStore · 共用存储组件</text>
+  <text x="670" y="430" class="body">主列表最多 100 条，最近删除保留最新 30 条</text>
+  <text x="670" y="457" class="body">拖入前核对整批容量，删除溢出时淘汰最早记录</text>
+  <text x="670" y="484" class="body">主列表打开后同步日期与名称，保留手动别名</text>
+  <text x="670" y="511" class="body">最近删除中打开可同步名称，手动还原才回主列表</text>
+  <path d="M646 446H530" class="line"/>
+  <text x="588" y="433" text-anchor="middle" class="label">主列表条目</text>
+
+  <path d="M748 538V591H388V628" class="line"/>
+  <text x="555" y="578" text-anchor="middle" class="label">保存列表、快捷方式与迁移备份</text>
+  <path d="M1008 538V628" class="line"/>
+  <text x="1022" y="586" class="label">打开快捷方式</text>
+
+  <rect x="48" y="630" width="774" height="193" rx="12" fill="#eaf0f5" stroke="#c7d6e4" stroke-width="1.5"/>
+  <text x="68" y="665" class="mono">%LOCALAPPDATA%\DeskToDo</text>
+  <rect x="68" y="684" width="230" height="119" rx="10" class="box"/>
+  <text x="84" y="715" class="mono">entries.json</text>
+  <text x="84" y="746" class="body">原子写入两个列表</text>
+  <text x="84" y="773" class="body">格式版本、所属页与来源页</text>
+  <rect x="308" y="684" width="264" height="119" rx="10" class="box"/>
+  <text x="324" y="715" class="mono">Shortcuts\</text>
+  <text x="324" y="746" class="body">WindowsShortcut 生成 .lnk</text>
+  <text x="324" y="773" class="body">已有 .lnk / .url 原样复制</text>
+  <rect x="582" y="684" width="220" height="119" rx="10" class="box"/>
+  <text x="598" y="715" class="mono">Backups\</text>
+  <text x="598" y="746" class="body">迁移旧格式前备份</text>
+  <text x="598" y="773" class="body">保存清单与快捷方式</text>
+
+  <rect x="864" y="630" width="288" height="193" rx="12" class="box"/>
+  <text x="884" y="668" class="heading">Windows Shell</text>
+  <text x="884" y="706" class="body">通过快捷方式打开原目标</text>
+  <text x="884" y="735" class="body">尝试解析移动或改名后的文件</text>
+</svg>
