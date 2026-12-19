@@ -1,32 +1,37 @@
 # DeskToDo
 
-DeskToDo 是一个轻量的 Windows 桌面待办工具。把需要跟进的文件、文件夹或快捷方式拖进列表，之后双击条目即可打开目标。
+把待处理的文件、文件夹或快捷方式拖入窗口，双击打开，处理完后移除条目。应用只管理快捷方式副本，不移动、重命名或删除源文件。
 
-当前开发版为 **0.0.2**，新增主列表文件名搜索。
+**0.1.0** · Windows · .NET Framework 4.8 或 4.8.1 · 单 EXE · 免安装 · 普通权限
 
-## 快速开始
+[DeskToDo.exe](dist/DeskToDo.exe) · [使用说明书](docs/DeskToDo-使用说明书-2026-12-16.pdf) · [架构图](docs/DeskToDo-架构图-2026-12-16.svg) · [更新记录](CHANGELOG.md)
 
-打开 [DeskToDo.exe](V0.0.2/dist/DeskToDo.exe) 的文件页面，点击 **Download raw file** 下载，然后双击运行。需要 Windows 上的 .NET Framework 4.8 或 4.8.1。程序无需安装或管理员权限，列表数据保存在 `%LOCALAPPDATA%\DeskToDo`。
+## 使用
 
-## 主要功能
+- 双击或 Enter 打开，F2 修改显示名称，Delete 移到最近删除。上下拖动调整顺序。
+- Ctrl+F 同时查找显示名称和实际文件名。筛选时保留原序号，按 Esc 清空后可继续排序。
+- 主清单全局上限 100 条，超出剩余容量的拖入批次整批拒绝。最近删除保留最新 30 条，可打开、还原或确认后永久移除。
+- 默认版单选，支持一次拖入多个文件。批量管理仅供独立预览构建测试，尚未接入购买、账号或授权服务。
 
-- 拖入文件、文件夹和快捷方式，支持调整顺序和修改显示名称。
-- 按 Ctrl+F 查找文件名或显示别名，输入即筛选，按 Esc 恢复完整列表。
-- 主列表最多 100 条。通过列表打开文件时，会记录当天的更新时间。
-- 最近删除保留最新 30 条，支持打开、还原和确认后永久移除记录。源文件会保留。
+## 手动迁移
 
-## 源码与构建
+关闭两端 DeskToDo，先备份目标电脑原有数据。把源电脑的 `%LOCALAPPDATA%\DeskToDo` 文件夹完整复制到目标电脑对应位置，作为一套数据使用。不要把两份清单混合。复制不会合并记录，也不会带走源文件，另一台电脑需要能访问相应目标。请仅使用可信来源的快捷方式。
 
-- [C# WinForms 源码和构建脚本](V0.0.2/src)
-- [使用说明书](V0.0.2/docs/DeskToDo-使用说明书-2026-12-12.pdf) · [架构图](V0.0.2/docs/DeskToDo-架构图-2026-12-12.svg)
+0.1.0 沿用 0.0.2 的 SchemaVersion 1。更早的无版本清单会在迁移前备份到同目录的 Backups。防止用户目录丢失需要另存到独立位置。
 
-在 Windows 的 PowerShell 中，从仓库根目录运行：
+## 构建和验证
 
-```powershell
-.\V0.0.2\src\build.ps1
-```
+在仓库根目录使用 Windows PowerShell 或 PowerShell 7 运行。
 
-编译结果位于 `V0.0.2\dist\DeskToDo.exe`。
+~~~powershell
+.\build.ps1
+.\tests\run.ps1
+.\build.ps1 -BatchPreview -OutputDirectory ..\preview
+~~~
+
+常规输出为 `dist/DeskToDo.exe`。预览输出为 DeskToDo.Preview.exe，使用相同的本地清单和目录锁。预览开关仅用于开发，不能当作正式商业授权。
+
+新开发统一在 src 下进行。V0.0.1 和 V0.0.2 是历史快照，回归测试会编译 V0.0.2 并验证双向兼容。测试在独立临时目录运行，无需第三方依赖。
 
 ## 使用许可
 
